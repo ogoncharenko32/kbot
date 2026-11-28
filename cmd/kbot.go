@@ -4,9 +4,11 @@ Copyright © 2026 NAME HERE <EMAIL ADDRESS>
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -44,26 +46,138 @@ to quickly create a Cobra application.`,
 			return
 		}
 
-		kbot.Handle(telebot.OnText, func(m telebot.Context) error {
-			log.Print(m.Message().Payload, m.Text())
+		subscribersPath := os.Getenv("SUBSCRIBERS_FILE")
+		if subscribersPath == "" {
+			subscribersPath = "subscribers.json"
+		}
+		subscribers, subscribersFileExists, err := newSubscriberStore(subscribersPath)
+		if err != nil {
+			log.Fatalf("Could not load subscribers: %v", err)
+		}
 
-			payload := m.Message().Payload
-
-			switch payload {
-			case "hello":
-				err = m.Send(fmt.Sprintf("Hello I`m Kbot %s!", appVersion))
-			case "time":
-				err = m.Send(fmt.Sprintf("Current time is %s.", time.Now().Format(time.TimeOnly)))
-			case "date":
-				err = m.Send(fmt.Sprintf("Current date is %s.", time.Now().Format(time.DateOnly)))
+		if chatIDValue := os.Getenv("TELE_CHAT_ID"); chatIDValue != "" && !subscribersFileExists {
+			chatID, err := strconv.ParseInt(chatIDValue, 10, 64)
+			if err != nil || chatID == 0 {
+				log.Fatalf("Please check TELE_CHAT_ID env variable: must be a non-zero integer")
 			}
+			if _, err := subscribers.add(chatID); err != nil {
+				log.Fatalf("Could not add the configured Telegram chat: %v", err)
+			}
+		}
 
+		notifier := newSubscriberNotifier(subscribers, func(chatID int64, message string) error {
+			_, err := kbot.Send(telebot.ChatID(chatID), message)
 			return err
-
 		})
+		target := powerProbeTarget()
+		log.Printf("Power monitoring enabled for %s", target)
+		go runPowerMonitor(
+			context.Background(),
+			target,
+			defaultProbeInterval,
+			defaultProbeTimeout,
+			defaultFailureThreshold,
+			probeICMP,
+			notifier.send,
+		)
+
+		kbot.Handle("/start", func(m telebot.Context) error {
+			return handleStart(m, subscribers)
+		})
+		kbot.Handle("/stop", func(m telebot.Context) error {
+			return handleStop(m, subscribers)
+		})
+		kbot.Handle("/chatid", sendChatID)
+		kbot.Handle("/light", checkLight)
 
 		kbot.Start()
 	},
+}
+
+func sendChatID(m telebot.Context) error {
+	chat := m.Chat()
+	if chat == nil {
+		return fmt.Errorf("cannot determine chat ID")
+	}
+	return m.Send(fmt.Sprintf("Chat ID: %d", chat.ID))
+}
+
+func checkLight(m telebot.Context) error {
+	target := powerProbeTarget()
+	reachable, err := probeICMP(target, defaultProbeTimeout)
+	if err != nil {
+		log.Printf("ICMP light check for %s failed: %v", target, err)
+		return m.Send(fmt.Sprintf("Не вдалося перевірити пристрій %s через ICMP: %v", target, err))
+	}
+	return m.Send(lightStatusMessage(reachable))
+}
+
+func lightStatusMessage(reachable bool) string {
+	if reachable {
+		return "✅ Тестовий пристрій доступний. Ймовірно, електропостачання є."
+	}
+	return "⚠️ Тестовий пристрій недоступний. Можлива відсутність електропостачання або проблема з мережею."
+}
+
+func powerProbeTarget() string {
+	if target := os.Getenv("POWER_PROBE_TARGET"); target != "" {
+		return target
+	}
+	return defaultPowerProbeTarget
+}
+
+func handleStart(m telebot.Context, subscribers *subscriberStore) error {
+	chat := m.Chat()
+	if chat == nil {
+		return fmt.Errorf("cannot determine chat")
+	}
+	if chat.Type != telebot.ChatPrivate {
+		return m.Send("Надішліть /start у приватному чаті з ботом, щоб підписатися.")
+	}
+
+	added, err := subscribers.add(chat.ID)
+	if err != nil {
+		log.Printf("Could not save Telegram subscriber: %v", err)
+		return m.Send("Не вдалося зберегти підписку. Спробуйте пізніше.")
+	}
+
+	subscription := "Ви підписані на сповіщення про стан тестового пристрою. Відписатися: /stop."
+	if !added {
+		subscription = "Ви вже підписані на сповіщення. Відписатися: /stop."
+	}
+
+	switch m.Message().Payload {
+	case "hello":
+		return m.Send(fmt.Sprintf("Hello I`m Kbot %s!\n%s", appVersion, subscription))
+	case "time":
+		return m.Send(fmt.Sprintf("Current time is %s.\n%s", time.Now().Format(time.TimeOnly), subscription))
+	case "date":
+		return m.Send(fmt.Sprintf("Current date is %s.\n%s", time.Now().Format(time.DateOnly), subscription))
+	case "chatid":
+		return m.Send(fmt.Sprintf("Chat ID: %d\n%s", chat.ID, subscription))
+	default:
+		return m.Send(subscription)
+	}
+}
+
+func handleStop(m telebot.Context, subscribers *subscriberStore) error {
+	chat := m.Chat()
+	if chat == nil {
+		return fmt.Errorf("cannot determine chat")
+	}
+	if chat.Type != telebot.ChatPrivate {
+		return m.Send("Відписатися можна командою /stop у приватному чаті з ботом.")
+	}
+
+	removed, err := subscribers.remove(chat.ID)
+	if err != nil {
+		log.Printf("Could not remove Telegram subscriber: %v", err)
+		return m.Send("Не вдалося зберегти відписку. Спробуйте пізніше.")
+	}
+	if !removed {
+		return m.Send("Ви не були підписані на сповіщення.")
+	}
+	return m.Send("Ви відписалися від сповіщень.")
 }
 
 func init() {

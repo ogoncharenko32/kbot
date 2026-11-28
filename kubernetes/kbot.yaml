@@ -1,0 +1,139 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kbot
+  labels:
+    app.kubernetes.io/part-of: kbot
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kbot-subscribers
+  namespace: kbot
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 64Mi
+  storageClassName: local-path
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kbot
+  namespace: kbot
+  labels:
+    app.kubernetes.io/name: kbot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kbot
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kbot
+    spec:
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        fsGroup: 10001
+      initContainers:
+        - name: build-from-git
+          image: golang:1.26.5
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              mkdir -p /work/home /work/gomodcache /work/gocache
+              git clone --depth 1 --branch main https://github.com/ogoncharenko32/kbot.git /work/src
+              cd /work/src
+              GOMODCACHE=/work/gomodcache GOCACHE=/work/gocache go mod download
+              GOMODCACHE=/work/gomodcache GOCACHE=/work/gocache CGO_ENABLED=0 go build -trimpath -o /work/kbot .
+          env:
+            - name: HOME
+              value: /work/home
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: build-workspace
+              mountPath: /work
+            - name: build-tmp
+              mountPath: /tmp
+      containers:
+        - name: kbot
+          image: golang:1.26.5
+          imagePullPolicy: IfNotPresent
+          command:
+            - /work/kbot
+            - start
+          env:
+            - name: TELE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: kbot-credentials
+                  key: TELE_TOKEN
+            - name: TELE_CHAT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: kbot-credentials
+                  key: TELE_CHAT_ID
+                  optional: true
+            - name: POWER_PROBE_TARGET
+              value: "192.168.1.189"
+            - name: SUBSCRIBERS_FILE
+              value: /data/subscribers.json
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_RAW
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: subscriber-data
+              mountPath: /data
+            - name: build-workspace
+              mountPath: /work
+              readOnly: true
+      volumes:
+        - name: subscriber-data
+          persistentVolumeClaim:
+            claimName: kbot-subscribers
+        - name: build-workspace
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: build-tmp
+          emptyDir:
+            sizeLimit: 128Mi
