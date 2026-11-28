@@ -23,13 +23,13 @@ type powerMonitorState struct {
 	pending      []string
 }
 
-func (s *powerMonitorState) observe(target string, reachable bool, threshold int, at time.Time) {
+func (s *powerMonitorState) observe(reachable bool, threshold int, at time.Time) {
 	if reachable {
 		if s.down {
 			duration := at.Sub(s.failureSince).Round(time.Second)
 			s.pending = append(s.pending, fmt.Sprintf(
-				"✅ Пристрій %s знову доступний після %s.",
-				target,
+				"%s Перерва тривала %s.",
+				lightStatusMessage(true),
 				duration,
 			))
 		}
@@ -45,11 +45,7 @@ func (s *powerMonitorState) observe(target string, reachable bool, threshold int
 	s.failures++
 	if !s.down && s.failures >= threshold {
 		s.down = true
-		s.pending = append(s.pending, fmt.Sprintf(
-			"⚠️ Пристрій %s не відповідає на %d послідовні перевірки. Можлива проблема з живленням або мережею.",
-			target,
-			threshold,
-		))
+		s.pending = append(s.pending, lightStatusMessage(false))
 	}
 }
 
@@ -85,7 +81,7 @@ func runPowerMonitor(
 			state.flush(send)
 			return
 		}
-		state.observe(target, reachable, threshold, time.Now())
+		state.observe(reachable, threshold, time.Now())
 		state.flush(send)
 	}
 
