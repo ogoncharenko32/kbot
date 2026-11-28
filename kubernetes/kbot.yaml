@@ -83,11 +83,13 @@ spec:
             - -ec
           args:
             - |
-              mkdir -p /work/gomodcache /work/gocache
+              mkdir -p /work/gopath /work/gomodcache /work/gocache
               cd /work/src
               GOMODCACHE=/work/gomodcache GOCACHE=/work/gocache go mod download
               GOMODCACHE=/work/gomodcache GOCACHE=/work/gocache CGO_ENABLED=0 go build -trimpath -o /work/kbot .
           env:
+            - name: GOPATH
+              value: /work/gopath
             - name: HOME
               value: /work/home
           resources:
