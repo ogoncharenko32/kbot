@@ -39,16 +39,51 @@ spec:
       securityContext:
         fsGroup: 10001
       initContainers:
-        - name: build-from-git
-          image: golang:1.26.5
+        - name: clone-source
+          image: alpine/git:latest
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
             - -ec
           args:
             - |
-              mkdir -p /work/home /work/gomodcache /work/gocache
+              mkdir -p /work/home
               git clone --depth 1 --branch main https://github.com/ogoncharenko32/kbot.git /work/src
+          env:
+            - name: HOME
+              value: /work/home
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: build-workspace
+              mountPath: /work
+            - name: build-tmp
+              mountPath: /tmp
+        - name: build-from-git
+          image: golang:1.26.5-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              mkdir -p /work/gomodcache /work/gocache
               cd /work/src
               GOMODCACHE=/work/gomodcache GOCACHE=/work/gocache go mod download
               GOMODCACHE=/work/gomodcache GOCACHE=/work/gocache CGO_ENABLED=0 go build -trimpath -o /work/kbot .
@@ -80,7 +115,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: kbot
-          image: golang:1.26.5
+          image: golang:1.26.5-alpine
           imagePullPolicy: IfNotPresent
           command:
             - /work/kbot
