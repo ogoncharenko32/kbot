@@ -67,6 +67,7 @@ func runPowerMonitor(
 	threshold int,
 	probe func(string, time.Duration) (bool, error),
 	send func(string) error,
+	record func(up bool, at time.Time),
 ) {
 	if interval <= 0 || timeout <= 0 || threshold < 1 {
 		log.Printf("Invalid power-monitor configuration")
@@ -81,7 +82,15 @@ func runPowerMonitor(
 			state.flush(send)
 			return
 		}
-		state.observe(reachable, threshold, time.Now())
+		now := time.Now()
+		state.observe(reachable, threshold, now)
+		if record != nil {
+			if state.down {
+				record(false, state.failureSince)
+			} else {
+				record(true, now)
+			}
+		}
 		state.flush(send)
 	}
 

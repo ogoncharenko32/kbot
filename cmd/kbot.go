@@ -71,6 +71,13 @@ to quickly create a Cobra application.`,
 		})
 		target := powerProbeTarget()
 		log.Printf("Power monitoring enabled for %s", target)
+		history, err := loadPowerHistory(os.Getenv("POWER_HISTORY_FILE"))
+		if err != nil {
+			log.Fatalf("Could not load power history: %v", err)
+		}
+		if addr := os.Getenv("POWER_HISTORY_ADDR"); addr != "" {
+			go servePowerHistory(addr, history)
+		}
 		go runPowerMonitor(
 			context.Background(),
 			target,
@@ -79,6 +86,7 @@ to quickly create a Cobra application.`,
 			defaultFailureThreshold,
 			probeICMP,
 			notifier.send,
+			history.record,
 		)
 
 		kbot.Handle("/start", func(m telebot.Context) error {
