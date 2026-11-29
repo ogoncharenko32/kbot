@@ -3,11 +3,6 @@ package cmd
 import (
 	"bytes"
 	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/png"
-	"strings"
 	"time"
 	_ "time/tzdata"
 
@@ -113,82 +108,4 @@ func formatDuration(d time.Duration) string {
 		return fmt.Sprintf("%d год", h)
 	}
 	return fmt.Sprintf("%d год %d хв", h, m)
-}
-
-func powerCaption(events []powerEvent, now time.Time, window time.Duration) string {
-	loc := localZone()
-	list := outages(events, now, window)
-	if len(list) == 0 {
-		return "Світло за останню добу: відключень не було ✅"
-	}
-
-	var total time.Duration
-	var b strings.Builder
-	for _, o := range list {
-		total += o.to.Sub(o.from)
-		end := o.to.In(loc).Format("15:04")
-		if o.to.Equal(now) {
-			end = "зараз"
-		}
-		fmt.Fprintf(&b, "\n• %s – %s (%s)", o.from.In(loc).Format("02.01 15:04"), end, formatDuration(o.to.Sub(o.from)))
-	}
-	return fmt.Sprintf("Світло за останню добу\nБез світла: %s\nЗелений — є, червоний — немає, сірий — немає даних.%s",
-		formatDuration(total), b.String())
-}
-
-// renderPowerPNG draws the same timeline as the SVG; Telegram cannot show SVG.
-func renderPowerPNG(events []powerEvent, now time.Time, window time.Duration) ([]byte, error) {
-	const width, height, barTop, barBottom = 960, 90, 10, 60
-
-	img := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{17, 24, 39, 255}), image.Point{}, draw.Src)
-	fill := func(x1, x2, y1, y2 int, c color.Color) {
-		draw.Draw(img, image.Rect(x1, y1, x2, y2), image.NewUniform(c), image.Point{}, draw.Src)
-	}
-
-	fill(0, width, barTop, barBottom, color.RGBA{107, 114, 128, 255})
-	start := now.Add(-window)
-	xOf := func(t time.Time) int {
-		if t.Before(start) {
-			return 0
-		}
-		return int(float64(t.Sub(start)) / float64(window) * width)
-	}
-	for i, e := range events {
-		end := now
-		if i+1 < len(events) {
-			end = events[i+1].At
-		}
-		if !end.After(start) {
-			continue
-		}
-		c := color.RGBA{34, 197, 94, 255}
-		if !e.Up {
-			c = color.RGBA{239, 68, 68, 255}
-		}
-		x1, x2 := xOf(e.At), xOf(end)
-		if x2 <= x1 {
-			x2 = x1 + 1
-		}
-		fill(x1, x2, barTop, barBottom, c)
-	}
-
-	// Ticks every 3 hours, taller every 6.
-	for h := 0; h <= int(window.Hours()); h += 3 {
-		x := h * width / int(window.Hours())
-		if x >= width {
-			x = width - 2
-		}
-		tick := 8
-		if h%6 == 0 {
-			tick = 16
-		}
-		fill(x, x+2, barBottom, barBottom+tick, color.RGBA{156, 163, 175, 255})
-	}
-
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }

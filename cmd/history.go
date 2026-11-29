@@ -182,6 +182,8 @@ func servePowerHistory(addr string, h *powerHistory) {
 	})
 	mux.HandleFunc("/power.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-cache")
 		_ = json.NewEncoder(w).Encode(h.snapshot())
 	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
