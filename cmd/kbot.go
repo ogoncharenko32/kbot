@@ -89,14 +89,24 @@ to quickly create a Cobra application.`,
 			history.record,
 		)
 
-		kbot.Handle("/start", func(m telebot.Context) error {
-			return handleStart(m, subscribers)
-		})
-		kbot.Handle("/stop", func(m telebot.Context) error {
-			return handleStop(m, subscribers)
-		})
+		start := func(m telebot.Context) error { return handleStart(m, subscribers) }
+		stop := func(m telebot.Context) error { return handleStop(m, subscribers) }
+		graph := func(m telebot.Context) error { return sendPowerGraph(m, history) }
+
+		kbot.Handle("/start", start)
+		kbot.Handle("/stop", stop)
 		kbot.Handle("/chatid", sendChatID)
 		kbot.Handle("/light", checkLight)
+		kbot.Handle("/graph", graph)
+		kbot.Handle("/menu", showMenu)
+		kbot.Handle(&btnLight, checkLight)
+		kbot.Handle(&btnGraph, graph)
+		kbot.Handle(&btnSubscribe, start)
+		kbot.Handle(&btnStop, stop)
+		kbot.Handle(&btnChatID, sendChatID)
+		if err := kbot.SetCommands(botCommands()); err != nil {
+			log.Printf("Could not set bot commands: %v", err)
+		}
 
 		kbot.Start()
 	},
@@ -140,13 +150,13 @@ func handleStart(m telebot.Context, subscribers *subscriberStore) error {
 		return fmt.Errorf("cannot determine chat")
 	}
 	if chat.Type != telebot.ChatPrivate {
-		return m.Send("Надішліть /start у приватному чаті з ботом, щоб підписатися.")
+		return m.Send("Надішліть /start у приватному чаті з ботом, щоб підписатися.", mainMenu)
 	}
 
 	added, err := subscribers.add(chat.ID)
 	if err != nil {
 		log.Printf("Could not save Telegram subscriber: %v", err)
-		return m.Send("Не вдалося зберегти підписку. Спробуйте пізніше.")
+		return m.Send("Не вдалося зберегти підписку. Спробуйте пізніше.", mainMenu)
 	}
 
 	subscription := "Ви підписані на сповіщення про стан тестового пристрою. Відписатися: /stop."
@@ -156,15 +166,15 @@ func handleStart(m telebot.Context, subscribers *subscriberStore) error {
 
 	switch m.Message().Payload {
 	case "hello":
-		return m.Send(fmt.Sprintf("Hello I`m Kbot %s!\n%s", appVersion, subscription))
+		return m.Send(fmt.Sprintf("Hello I`m Kbot %s!\n%s", appVersion, subscription), mainMenu)
 	case "time":
-		return m.Send(fmt.Sprintf("Current time is %s.\n%s", time.Now().Format(time.TimeOnly), subscription))
+		return m.Send(fmt.Sprintf("Current time is %s.\n%s", time.Now().Format(time.TimeOnly), subscription), mainMenu)
 	case "date":
-		return m.Send(fmt.Sprintf("Current date is %s.\n%s", time.Now().Format(time.DateOnly), subscription))
+		return m.Send(fmt.Sprintf("Current date is %s.\n%s", time.Now().Format(time.DateOnly), subscription), mainMenu)
 	case "chatid":
-		return m.Send(fmt.Sprintf("Chat ID: %d\n%s", chat.ID, subscription))
+		return m.Send(fmt.Sprintf("Chat ID: %d\n%s", chat.ID, subscription), mainMenu)
 	default:
-		return m.Send(subscription)
+		return m.Send(subscription, mainMenu)
 	}
 }
 
