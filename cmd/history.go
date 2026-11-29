@@ -109,7 +109,7 @@ func (h *powerHistory) snapshot() []powerEvent {
 // renderPowerSVG draws a timeline of the window ending at now:
 // green = power on, red = power off, grey = no data yet.
 func renderPowerSVG(events []powerEvent, now time.Time, window time.Duration) string {
-	const width, barHeight, height = 288.0, 18.0, 32.0
+	const width, barHeight, height = 960.0, 20.0, 56.0
 
 	start := now.Add(-window)
 	xOf := func(t time.Time) float64 {
@@ -120,8 +120,8 @@ func renderPowerSVG(events []powerEvent, now time.Time, window time.Duration) st
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" font-family="sans-serif" font-size="9">`,
-		int(width), int(height), int(width), int(height))
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" width="100%%" viewBox="0 0 %d %d" font-family="sans-serif" font-size="11">`,
+		int(width), int(height))
 	fmt.Fprintf(&b, `<rect width="%g" height="%g" rx="3" fill="#6b7280"/>`, width, barHeight)
 
 	var downTotal time.Duration
@@ -146,10 +146,29 @@ func renderPowerSVG(events []powerEvent, now time.Time, window time.Duration) st
 		fmt.Fprintf(&b, `<rect x="%.2f" width="%.2f" height="%g" fill="%s"/>`, x1, x2-x1, barHeight, color)
 	}
 
-	fmt.Fprintf(&b, `<text x="0" y="29" fill="#9ca3af">-%dh</text>`, int(window.Hours()))
-	fmt.Fprintf(&b, `<text x="%g" y="29" text-anchor="middle" fill="#9ca3af">без світла: %s</text>`,
-		width/2, downTotal.Round(time.Minute))
-	fmt.Fprintf(&b, `<text x="%g" y="29" text-anchor="end" fill="#9ca3af">зараз</text>`, width)
+	// Tick every 3 local hours, labelled with the local time.
+	loc := localZone()
+	tick := start.In(loc).Truncate(3 * time.Hour)
+	if _, off := tick.Zone(); off%int((3*time.Hour).Seconds()) != 0 {
+		tick = time.Date(tick.Year(), tick.Month(), tick.Day(), tick.Hour()-tick.Hour()%3, 0, 0, 0, loc)
+	}
+	for t := tick; !t.After(now); t = t.Add(3 * time.Hour) {
+		if t.Before(start) {
+			continue
+		}
+		x := xOf(t)
+		anchor := "middle"
+		if x < 14 {
+			anchor = "start"
+		} else if x > width-14 {
+			anchor = "end"
+		}
+		fmt.Fprintf(&b, `<line x1="%.2f" x2="%.2f" y1="%g" y2="%g" stroke="#9ca3af"/>`, x, x, barHeight, barHeight+5)
+		fmt.Fprintf(&b, `<text x="%.2f" y="%g" text-anchor="%s" fill="#9ca3af">%s</text>`, x, barHeight+17, anchor, t.Format("15:04"))
+	}
+	fmt.Fprintf(&b, `<text x="%g" y="%g" text-anchor="end" fill="#9ca3af">зараз</text>`, width, barHeight+17)
+	fmt.Fprintf(&b, `<text x="%g" y="%g" text-anchor="middle" fill="#d1d5db">без світла за добу: %s</text>`,
+		width/2, height-3, formatDuration(downTotal))
 	b.WriteString(`</svg>`)
 	return b.String()
 }

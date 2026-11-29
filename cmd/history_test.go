@@ -35,7 +35,7 @@ func TestRenderPowerSVGShowsOutage(t *testing.T) {
 		{At: now.Add(-time.Hour), Up: true},
 	}
 	svg := renderPowerSVG(events, now, 24*time.Hour)
-	if !strings.Contains(svg, "#ef4444") || !strings.Contains(svg, "1h0m0s") {
+	if !strings.Contains(svg, "#ef4444") || !strings.Contains(svg, "1 год") {
 		t.Fatalf("outage not rendered: %s", svg)
 	}
 }
