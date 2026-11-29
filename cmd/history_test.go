@@ -1,6 +1,10 @@
 package cmd
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,5 +92,23 @@ func TestScheduleApplyDetectsChanges(t *testing.T) {
 	text := scheduleText(store.snapshot().Intervals, now, now)
 	if !strings.Contains(text, "11:00 – 15:00") || !strings.Contains(text, "Зараз за графіком світла немає") {
 		t.Fatalf("unexpected text: %s", text)
+	}
+}
+
+func TestHAOutagesIgnoresAllDayStatusEvents(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		fmt.Fprint(w, `[{"start":{"dateTime":"2026-11-29T01:00:00+02:00"},"end":{"dateTime":"2026-11-29T04:30:00+02:00"}},
+			{"start":{"date":"2026-11-29"},"end":{"date":"2026-11-30"}}]`)
+	}))
+	defer srv.Close()
+
+	c := &haClient{baseURL: srv.URL, token: "tok", entity: "calendar.x", http: srv.Client()}
+	got, err := c.outages(context.Background(), time.Now(), time.Now().Add(time.Hour))
+	if err != nil || len(got) != 1 || got[0].To.Sub(got[0].From) != 3*time.Hour+30*time.Minute {
+		t.Fatalf("unexpected outages %v (err %v)", got, err)
 	}
 }

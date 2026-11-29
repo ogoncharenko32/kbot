@@ -220,6 +220,10 @@ func (c *haClient) outages(ctx context.Context, from, to time.Time) ([]scheduleI
 	loc := localZone()
 	out := make([]scheduleInterval, 0, len(events))
 	for _, e := range events {
+		// All-day entries are status markers ("Schedule Applies"), not outages.
+		if e.Start.DateTime == "" || e.End.DateTime == "" {
+			continue
+		}
 		start, err := parseCalendarTime(e.Start, loc)
 		if err != nil {
 			return nil, err
