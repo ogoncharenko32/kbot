@@ -51,14 +51,14 @@ func TestPowerCaptionAndPNG(t *testing.T) {
 		{At: now.Add(-2 * time.Hour), Up: false},
 		{At: now.Add(-30 * time.Minute), Up: true},
 	}
-	caption := powerCaption(events, now, 24*time.Hour)
+	caption := powerCaption(events, nil, now, 24*time.Hour)
 	if !strings.Contains(caption, "1 год 30 хв") {
 		t.Fatalf("unexpected caption: %s", caption)
 	}
-	if got := powerCaption(events[:1], now, 24*time.Hour); !strings.Contains(got, "відключень не було") {
+	if got := powerCaption(events[:1], nil, now, 24*time.Hour); !strings.Contains(got, "відключень не було") {
 		t.Fatalf("unexpected caption: %s", got)
 	}
-	data, err := renderPowerPNG(events, now, 24*time.Hour)
+	data, err := renderPowerPNG(events, nil, now, 24*time.Hour)
 	if err != nil || len(data) < 8 || string(data[1:4]) != "PNG" {
 		t.Fatalf("invalid PNG: %v", err)
 	}

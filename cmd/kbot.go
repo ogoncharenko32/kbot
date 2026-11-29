@@ -102,7 +102,7 @@ to quickly create a Cobra application.`,
 
 		start := func(m telebot.Context) error { return handleStart(m, subscribers) }
 		stop := func(m telebot.Context) error { return handleStop(m, subscribers) }
-		graph := func(m telebot.Context) error { return sendPowerGraph(m, history) }
+		graph := func(m telebot.Context) error { return sendPowerGraph(m, history, schedule) }
 
 		kbot.Handle("/start", start)
 		kbot.Handle("/stop", stop)

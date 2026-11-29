@@ -259,7 +259,7 @@ func scheduleText(list []scheduleInterval, now time.Time, withUpdated time.Time)
 	tomorrow := today.AddDate(0, 0, 1)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "🗓 Графік на сьогодні (%s): %s", today.Format("02.01"), formatDayOutages(list, today, loc))
+	fmt.Fprintf(&b, "🗓 Графік відключень на сьогодні (%s): %s", today.Format("02.01"), formatDayOutages(list, today, loc))
 	if next := clipIntervals(list, tomorrow, tomorrow.AddDate(0, 0, 1)); len(next) > 0 {
 		fmt.Fprintf(&b, "\n\nНа завтра (%s): %s", tomorrow.Format("02.01"), formatDayOutages(list, tomorrow, loc))
 	}

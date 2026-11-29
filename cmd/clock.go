@@ -23,6 +23,8 @@ var (
 	colUp      = color.RGBA{34, 197, 94, 255}
 	colDown    = color.RGBA{239, 68, 68, 255}
 	colUnknown = color.RGBA{75, 85, 99, 255}
+	colPlanned = color.RGBA{245, 158, 11, 255}
+	colTrack   = color.RGBA{31, 41, 55, 255}
 	colBg      = color.RGBA{17, 24, 39, 255}
 	colText    = color.RGBA{229, 231, 235, 255}
 	colMuted   = color.RGBA{156, 163, 175, 255}
@@ -40,6 +42,15 @@ func stateAt(events []powerEvent, t time.Time) int {
 	return 0
 }
 
+func plannedAt(list []scheduleInterval, t time.Time) bool {
+	for _, i := range list {
+		if !t.Before(i.From) && t.Before(i.To) {
+			return true
+		}
+	}
+	return false
+}
+
 func currentState(events []powerEvent) (up bool, since time.Time, ok bool) {
 	if len(events) == 0 {
 		return false, time.Time{}, false
@@ -48,7 +59,7 @@ func currentState(events []powerEvent) (up bool, since time.Time, ok bool) {
 	return last.Up, last.At, true
 }
 
-func powerCaption(events []powerEvent, now time.Time, window time.Duration) string {
+func powerCaption(events []powerEvent, planned []scheduleInterval, now time.Time, window time.Duration) string {
 	loc := localZone()
 	var b strings.Builder
 
@@ -64,6 +75,7 @@ func powerCaption(events []powerEvent, now time.Time, window time.Duration) stri
 	list := outages(events, now, window)
 	if len(list) == 0 {
 		b.WriteString("\nЗа останню добу відключень не було ✅")
+		b.WriteString(plannedCaption(planned, now, loc))
 		return b.String()
 	}
 
@@ -79,18 +91,39 @@ func powerCaption(events []powerEvent, now time.Time, window time.Duration) stri
 		fmt.Fprintf(&b, "\n• з %s по %s (%s)", from, o.to.In(loc).Format("02.01 15:04"), formatDuration(o.to.Sub(o.from)))
 	}
 	fmt.Fprintf(&b, "\n\nРазом без світла: %s", formatDuration(total))
+	b.WriteString(plannedCaption(planned, now, loc))
 	return b.String()
 }
 
-// renderPowerPNG draws a 24-hour analog dial. The ring shows the last 24 hours
-// ending at the hand (now): midnight is at the top, time runs clockwise.
-func renderPowerPNG(events []powerEvent, now time.Time, window time.Duration) ([]byte, error) {
+func plannedCaption(planned []scheduleInterval, now time.Time, loc *time.Location) string {
+	today := startOfDay(now, loc)
+	day := normalizeIntervals(clipIntervals(planned, today, today.AddDate(0, 0, 1)))
+	if len(day) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(day))
+	for _, i := range day {
+		to := i.To.In(loc).Format("15:04")
+		if !i.To.Before(today.AddDate(0, 0, 1)) {
+			to = "24:00"
+		}
+		parts = append(parts, i.From.In(loc).Format("15:04")+"–"+to)
+	}
+	return "\n\n🟧 За графіком на сьогодні: " + strings.Join(parts, ", ")
+}
+
+// renderPowerPNG draws a 24-hour analog dial. The main ring shows the last 24 hours
+// ending at the hand (now): midnight is at the top, time runs clockwise. The thin
+// outer orange arc is the planned schedule for today, drawn apart from actual data.
+func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Time, window time.Duration) ([]byte, error) {
 	const size = 900
 	const cx, cy = size / 2, size / 2
-	const rOut, rIn = 350.0, 270.0
+	const rOut, rIn = 335.0, 255.0
+	const rSchedOut, rSchedIn = rOut + 22, rOut + 8
 
 	loc := localZone()
 	nowLocal := now.In(loc)
+	dayStart := startOfDay(now, loc)
 	nowFrac := float64(nowLocal.Hour()*3600+nowLocal.Minute()*60+nowLocal.Second()) / 86400
 
 	// Maps a point of the ring (angle fraction, 0 = midnight) to a moment in the window.
@@ -115,7 +148,7 @@ func renderPowerPNG(events []powerEvent, now time.Time, window time.Duration) ([
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
 			dx, dy := float64(x)-cx, float64(y)-cy
-			if d := math.Hypot(dx, dy); d < rIn-2 || d > rOut+2 {
+			if d := math.Hypot(dx, dy); d < rIn-2 || d > rSchedOut+2 {
 				continue
 			}
 			var r, g, bl, a float64
@@ -124,14 +157,22 @@ func renderPowerPNG(events []powerEvent, now time.Time, window time.Duration) ([
 					px := dx + (float64(sx)+0.5)/ss - 0.5
 					py := dy + (float64(sy)+0.5)/ss - 0.5
 					d := math.Hypot(px, py)
-					if d < rIn || d > rOut {
-						continue
-					}
 					frac := math.Atan2(px, -py) / (2 * math.Pi)
 					if frac < 0 {
 						frac++
 					}
-					c := stateColor(stateAt(events, timeAt(frac)))
+					var c color.RGBA
+					switch {
+					case d >= rIn && d <= rOut:
+						c = stateColor(stateAt(events, timeAt(frac)))
+					case d >= rSchedIn && d <= rSchedOut:
+						c = colTrack
+						if plannedAt(planned, dayStart.Add(time.Duration(frac*float64(24*time.Hour)))) {
+							c = colPlanned
+						}
+					default:
+						continue
+					}
 					r += float64(c.R)
 					g += float64(c.G)
 					bl += float64(c.B)
@@ -165,19 +206,19 @@ func renderPowerPNG(events []powerEvent, now time.Time, window time.Duration) ([
 	for h := 0; h < 24; h++ {
 		ang := float64(h) / 24 * 2 * math.Pi
 		sin, cos := math.Sin(ang), -math.Cos(ang)
-		inner, outer := rOut+4, rOut+14
+		inner, outer := rSchedOut+6, rSchedOut+16
 		if h%3 == 0 {
-			outer = rOut + 24
+			outer = rSchedOut + 26
 		}
 		drawLine(img, cx+inner*sin, cy+inner*cos, cx+outer*sin, cy+outer*cos, 3, colMuted)
 		if h%3 == 0 {
-			drawCentered(img, regular, fmt.Sprintf("%02d", h), cx+(rOut+52)*sin, cy+(rOut+52)*cos, colText)
+			drawCentered(img, regular, fmt.Sprintf("%02d", h), cx+(rSchedOut+54)*sin, cy+(rSchedOut+54)*cos, colText)
 		}
 	}
 
 	// Hand pointing at the current time.
 	ang := nowFrac * 2 * math.Pi
-	drawLine(img, cx, cy, cx+(rOut+6)*math.Sin(ang), cy-(rOut+6)*math.Cos(ang), 8, colText)
+	drawLine(img, cx, cy, cx+(rOut+2)*math.Sin(ang), cy-(rOut+2)*math.Cos(ang), 8, colText)
 	drawDisc(img, cx, cy, 14, colText)
 
 	// Status in the middle, below the hand's hub.

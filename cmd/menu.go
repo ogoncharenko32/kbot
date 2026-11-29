@@ -11,8 +11,8 @@ import (
 
 const (
 	btnLightText    = "💡 Світло зараз"
-	btnGraphText    = "📊 Графік за добу"
-	btnScheduleText = "🗓 Графік на сьогодні"
+	btnGraphText    = "📊 Графік електроенергії"
+	btnScheduleText = "🗓 Графік відключень на сьогодні"
 	btnSubscribeTxt = "🔔 Підписатися"
 	btnStopText     = "🔕 Відписатися"
 	btnChatIDText   = "🆔 Chat ID"
@@ -41,7 +41,7 @@ func botCommands() []telebot.Command {
 	return []telebot.Command{
 		{Text: "menu", Description: "Показати меню"},
 		{Text: "light", Description: "Чи є світло зараз"},
-		{Text: "graph", Description: "Графік світла за добу"},
+		{Text: "graph", Description: "Графік електроенергії"},
 		{Text: "schedule", Description: "Графік відключень на сьогодні"},
 		{Text: "start", Description: "Підписатися на сповіщення"},
 		{Text: "stop", Description: "Відписатися від сповіщень"},
@@ -53,19 +53,20 @@ func showMenu(m telebot.Context) error {
 	return m.Send("Оберіть дію:", mainMenu)
 }
 
-func sendPowerGraph(m telebot.Context, h *powerHistory) error {
+func sendPowerGraph(m telebot.Context, h *powerHistory, sched *scheduleStore) error {
 	now := time.Now()
 	events := h.snapshot()
 	if len(events) == 0 {
 		return m.Send("Даних про світло ще немає.", mainMenu)
 	}
-	data, err := renderPowerPNG(events, now, historyWindow)
+	planned := sched.snapshot().Intervals
+	data, err := renderPowerPNG(events, planned, now, historyWindow)
 	if err != nil {
 		return m.Send(fmt.Sprintf("Не вдалося побудувати графік: %v", err), mainMenu)
 	}
 	photo := &telebot.Photo{
 		File:    telebot.FromReader(bytes.NewReader(data)),
-		Caption: powerCaption(events, now, historyWindow),
+		Caption: powerCaption(events, planned, now, historyWindow),
 	}
 	return m.Send(photo, mainMenu)
 }
