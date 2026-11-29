@@ -138,6 +138,16 @@ spec:
               value: "192.168.1.189"
             - name: SUBSCRIBERS_FILE
               value: /data/subscribers.json
+            - name: SCHEDULE_FILE
+              value: /data/schedule.json
+            - name: HA_URL
+              value: http://home-assistant.home-assistant.svc.cluster.local:8123
+            - name: HA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: ha-credentials
+                  key: HA_TOKEN
+                  optional: true
             - name: POWER_HISTORY_FILE
               value: /data/power-history.json
             - name: POWER_HISTORY_ADDR

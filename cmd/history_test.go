@@ -59,3 +59,34 @@ func TestPowerCaptionAndPNG(t *testing.T) {
 		t.Fatalf("invalid PNG: %v", err)
 	}
 }
+
+func TestScheduleApplyDetectsChanges(t *testing.T) {
+	loc := localZone()
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, loc)
+	from := startOfDay(now, loc)
+	to := from.Add(scheduleLookahead)
+	at := func(h int) time.Time { return from.Add(time.Duration(h) * time.Hour) }
+
+	store, err := loadScheduleStore(filepath.Join(t.TempDir(), "s.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := []scheduleInterval{{at(1), at(4)}, {at(4), at(5)}, {at(10), at(15)}}
+	if changed, first := store.apply(day, from, to, now); !changed || !first {
+		t.Fatalf("first apply: changed=%v first=%v", changed, first)
+	}
+	if got := store.snapshot().Intervals; len(got) != 2 || !got[0].To.Equal(at(5)) {
+		t.Fatalf("adjacent intervals should merge: %v", got)
+	}
+	if changed, first := store.apply(day, from, to, now); changed || first {
+		t.Fatalf("identical schedule: changed=%v first=%v", changed, first)
+	}
+	if changed, _ := store.apply([]scheduleInterval{{at(1), at(5)}, {at(11), at(15)}}, from, to, now); !changed {
+		t.Fatal("changed schedule not detected")
+	}
+
+	text := scheduleText(store.snapshot().Intervals, now, now)
+	if !strings.Contains(text, "11:00 – 15:00") || !strings.Contains(text, "Зараз за графіком світла немає") {
+		t.Fatalf("unexpected text: %s", text)
+	}
+}

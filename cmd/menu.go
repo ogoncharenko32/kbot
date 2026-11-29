@@ -12,6 +12,7 @@ import (
 const (
 	btnLightText    = "💡 Світло зараз"
 	btnGraphText    = "📊 Графік за добу"
+	btnScheduleText = "🗓 Графік на сьогодні"
 	btnSubscribeTxt = "🔔 Підписатися"
 	btnStopText     = "🔕 Відписатися"
 	btnChatIDText   = "🆔 Chat ID"
@@ -21,6 +22,7 @@ var (
 	mainMenu     = &telebot.ReplyMarkup{ResizeKeyboard: true, IsPersistent: true}
 	btnLight     = mainMenu.Text(btnLightText)
 	btnGraph     = mainMenu.Text(btnGraphText)
+	btnSchedule  = mainMenu.Text(btnScheduleText)
 	btnSubscribe = mainMenu.Text(btnSubscribeTxt)
 	btnStop      = mainMenu.Text(btnStopText)
 	btnChatID    = mainMenu.Text(btnChatIDText)
@@ -29,6 +31,7 @@ var (
 func init() {
 	mainMenu.Reply(
 		mainMenu.Row(btnLight, btnGraph),
+		mainMenu.Row(btnSchedule),
 		mainMenu.Row(btnSubscribe, btnStop),
 		mainMenu.Row(btnChatID),
 	)
@@ -39,6 +42,7 @@ func botCommands() []telebot.Command {
 		{Text: "menu", Description: "Показати меню"},
 		{Text: "light", Description: "Чи є світло зараз"},
 		{Text: "graph", Description: "Графік світла за добу"},
+		{Text: "schedule", Description: "Графік відключень на сьогодні"},
 		{Text: "start", Description: "Підписатися на сповіщення"},
 		{Text: "stop", Description: "Відписатися від сповіщень"},
 		{Text: "chatid", Description: "Показати Chat ID"},
@@ -64,6 +68,17 @@ func sendPowerGraph(m telebot.Context, h *powerHistory) error {
 		Caption: powerCaption(events, now, historyWindow),
 	}
 	return m.Send(photo, mainMenu)
+}
+
+func sendSchedule(m telebot.Context, store *scheduleStore, enabled bool) error {
+	if !enabled {
+		return m.Send("Розклад відключень не налаштовано.", mainMenu)
+	}
+	data := store.snapshot()
+	if data.Updated.IsZero() {
+		return m.Send("Розклад ще не завантажено, спробуйте за кілька хвилин.", mainMenu)
+	}
+	return m.Send(scheduleText(data.Intervals, time.Now(), data.Updated), mainMenu)
 }
 
 func localZone() *time.Location {

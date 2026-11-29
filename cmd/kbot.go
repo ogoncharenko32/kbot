@@ -75,8 +75,19 @@ to quickly create a Cobra application.`,
 		if err != nil {
 			log.Fatalf("Could not load power history: %v", err)
 		}
+		schedule, err := loadScheduleStore(os.Getenv("SCHEDULE_FILE"))
+		if err != nil {
+			log.Fatalf("Could not load outage schedule: %v", err)
+		}
 		if addr := os.Getenv("POWER_HISTORY_ADDR"); addr != "" {
-			go servePowerHistory(addr, history)
+			go servePowerHistory(addr, history, schedule)
+		}
+		haClient := newHAClientFromEnv()
+		if haClient != nil {
+			log.Printf("Outage schedule sync enabled (%s)", haClient.entity)
+			go runScheduleSync(context.Background(), haClient, schedule, scheduleSyncInterval, notifier.send)
+		} else {
+			log.Printf("Outage schedule sync disabled: HA_URL or HA_TOKEN is not set")
 		}
 		go runPowerMonitor(
 			context.Background(),
@@ -99,6 +110,9 @@ to quickly create a Cobra application.`,
 		kbot.Handle("/light", checkLight)
 		kbot.Handle("/graph", graph)
 		kbot.Handle("/menu", showMenu)
+		scheduleHandler := func(m telebot.Context) error { return sendSchedule(m, schedule, haClient != nil) }
+		kbot.Handle("/schedule", scheduleHandler)
+		kbot.Handle(&btnSchedule, scheduleHandler)
 		kbot.Handle(&btnLight, checkLight)
 		kbot.Handle(&btnGraph, graph)
 		kbot.Handle(&btnSubscribe, start)

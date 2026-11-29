@@ -173,7 +173,7 @@ func renderPowerSVG(events []powerEvent, now time.Time, window time.Duration) st
 	return b.String()
 }
 
-func servePowerHistory(addr string, h *powerHistory) {
+func servePowerHistory(addr string, h *powerHistory, sched *scheduleStore) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/power.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
@@ -185,6 +185,16 @@ func servePowerHistory(addr string, h *powerHistory) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Cache-Control", "no-cache")
 		_ = json.NewEncoder(w).Encode(h.snapshot())
+	})
+	mux.HandleFunc("/schedule.json", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "no-cache")
+		data := sched.snapshot()
+		if data.Intervals == nil {
+			data.Intervals = []scheduleInterval{}
+		}
+		_ = json.NewEncoder(w).Encode(data)
 	})
 	srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	if err := srv.ListenAndServe(); err != nil {
