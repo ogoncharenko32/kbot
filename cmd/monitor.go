@@ -23,13 +23,13 @@ type powerMonitorState struct {
 	pending      []string
 }
 
-func (s *powerMonitorState) observe(reachable bool, threshold int, at time.Time) {
-	if reachable {
+func (s *powerMonitorState) observe(up bool, source powerSource, threshold int, at time.Time) {
+	if up {
 		if s.down {
 			duration := at.Sub(s.failureSince).Round(time.Second)
 			s.pending = append(s.pending, fmt.Sprintf(
 				"%s Перерва тривала %s.",
-				lightStatusMessage(true),
+				powerStatusMessage(true, source),
 				duration,
 			))
 		}
@@ -45,7 +45,7 @@ func (s *powerMonitorState) observe(reachable bool, threshold int, at time.Time)
 	s.failures++
 	if !s.down && s.failures >= threshold {
 		s.down = true
-		s.pending = append(s.pending, lightStatusMessage(false))
+		s.pending = append(s.pending, powerStatusMessage(false, source))
 	}
 }
 
@@ -65,6 +65,7 @@ func runPowerMonitor(
 	interval time.Duration,
 	timeout time.Duration,
 	threshold int,
+	readBluetti func(context.Context) (bool, bool, error),
 	probe func(string, time.Duration) (bool, error),
 	send func(string) error,
 	record func(up bool, at time.Time),
@@ -76,14 +77,14 @@ func runPowerMonitor(
 
 	state := powerMonitorState{}
 	check := func() {
-		reachable, err := probe(target, timeout)
+		assessment, err := selectPowerAssessment(ctx, readBluetti, target, timeout, probe)
 		if err != nil {
-			log.Printf("ICMP probe to %s failed: %v", target, err)
+			log.Printf("Could not determine power status: %v", err)
 			state.flush(send)
 			return
 		}
 		now := time.Now()
-		state.observe(reachable, threshold, now)
+		state.observe(assessment.up, assessment.source, threshold, now)
 		if record != nil {
 			if state.down {
 				record(false, state.failureSince)
