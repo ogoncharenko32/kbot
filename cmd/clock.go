@@ -65,13 +65,13 @@ func powerCaption(events []powerEvent, planned []scheduleInterval, now time.Time
 
 	list := outages(events, now, window)
 	if len(list) == 0 {
-		b.WriteString("\nВчора й сьогодні відключень не було ✅")
+		b.WriteString("\nСьогодні відключень не було ✅")
 		b.WriteString(plannedCaption(planned, now, loc))
 		return b.String()
 	}
 
 	var total time.Duration
-	b.WriteString("\nСвітло було відсутнє вчора й сьогодні:")
+	b.WriteString("\nСвітло було відсутнє сьогодні:")
 	for _, o := range list {
 		total += o.to.Sub(o.from)
 		from := o.from.In(loc).Format("02.01 15:04")
@@ -103,23 +103,21 @@ func plannedCaption(planned []scheduleInterval, now time.Time, loc *time.Locatio
 	return "\n\n🟧 За графіком на сьогодні: " + strings.Join(parts, ", ")
 }
 
-// renderPowerPNG draws yesterday and today on separate chronological timelines.
+// renderPowerPNG draws the current calendar day.
 func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Time) ([]byte, error) {
 	const (
 		width      = 1100
-		height     = 370
+		height     = 260
 		plotX      = 175
 		plotWidth  = 885
 		barHeight  = 34
-		yesterdayY = 115
-		todayY     = 245
-		planY      = 326
+		todayY     = 145
+		planY      = 206
 		planHeight = 14
 	)
 
 	loc := localZone()
 	today := startOfDay(now, loc)
-	yesterday := today.AddDate(0, 0, -1)
 	tomorrow := today.AddDate(0, 0, 1)
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(colBg), image.Point{}, draw.Src)
@@ -133,13 +131,12 @@ func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Ti
 		return nil, err
 	}
 
-	drawCentered(img, title, "Електропостачання за вчора і сьогодні", width/2, 32, colText)
+	drawCentered(img, title, "Електропостачання за сьогодні", width/2, 32, colText)
 	drawLegend(img, small, 190, 75, colUp, "Світло є")
 	drawLegend(img, small, 390, 75, colDown, "Світла немає")
 	drawLegend(img, small, 650, 75, colUnknown, "Немає даних")
 	drawLegend(img, small, 880, 75, colPlanned, "За графіком")
 
-	drawPowerDay(img, small, events, yesterday, today, today, "Вчора "+yesterday.Format("02.01"), plotX, plotWidth, yesterdayY, barHeight)
 	drawPowerDay(img, small, events, today, tomorrow, now, "Сьогодні "+today.Format("02.01"), plotX, plotWidth, todayY, barHeight)
 
 	drawCentered(img, small, "План", 82, float64(planY+planHeight/2), colMuted)
