@@ -65,8 +65,15 @@ func TestPowerCaptionAndPNG(t *testing.T) {
 	if err != nil || len(data) < 8 || string(data[1:4]) != "PNG" {
 		t.Fatalf("invalid PNG: %v", err)
 	}
-	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
 		t.Fatalf("could not decode rendered PNG: %v", err)
+	}
+	if got := img.Bounds().Dx(); got != 800 {
+		t.Fatalf("unexpected PNG width: %d", got)
+	}
+	if got := img.Bounds().Dy(); got != 300 {
+		t.Fatalf("unexpected PNG height: %d", got)
 	}
 }
 
@@ -89,8 +96,8 @@ func TestPowerPNGReportsOnlyCurrentDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := graphX(today.Add(10*time.Hour+30*time.Minute), today, today.AddDate(0, 0, 1), 175, 885)
-	if got := colorAt(img, x, 145+17); got != colUp {
+	x := graphX(today.Add(10*time.Hour+30*time.Minute), today, today.AddDate(0, 0, 1), 140, 620)
+	if got := colorAt(img, x, 145+20); got != colUp {
 		t.Fatalf("today 10:30 should be power-on green, got %v", got)
 	}
 }

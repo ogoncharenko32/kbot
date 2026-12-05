@@ -106,14 +106,14 @@ func plannedCaption(planned []scheduleInterval, now time.Time, loc *time.Locatio
 // renderPowerPNG draws the current calendar day.
 func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Time) ([]byte, error) {
 	const (
-		width      = 1100
-		height     = 260
-		plotX      = 175
-		plotWidth  = 885
-		barHeight  = 34
+		width      = 800
+		height     = 300
+		plotX      = 140
+		plotWidth  = 620
+		barHeight  = 40
 		todayY     = 145
-		planY      = 206
-		planHeight = 14
+		planY      = 220
+		planHeight = 18
 	)
 
 	loc := localZone()
@@ -131,11 +131,11 @@ func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Ti
 		return nil, err
 	}
 
-	drawCentered(img, title, "Електропостачання за сьогодні", width/2, 32, colText)
-	drawLegend(img, small, 190, 75, colUp, "Світло є")
-	drawLegend(img, small, 390, 75, colDown, "Світла немає")
-	drawLegend(img, small, 650, 75, colUnknown, "Немає даних")
-	drawLegend(img, small, 880, 75, colPlanned, "За графіком")
+	drawCentered(img, title, "Електропостачання за сьогодні", width/2, 34, colText)
+	drawLegend(img, small, 70, 82, colUp, "Світло є")
+	drawLegend(img, small, 220, 82, colDown, "Світла немає")
+	drawLegend(img, small, 390, 82, colUnknown, "Немає даних")
+	drawLegend(img, small, 580, 82, colPlanned, "За графіком")
 
 	drawPowerDay(img, small, events, today, tomorrow, now, "Сьогодні "+today.Format("02.01"), plotX, plotWidth, todayY, barHeight)
 
