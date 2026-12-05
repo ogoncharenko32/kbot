@@ -70,7 +70,7 @@ func TestPowerCaptionAndPNG(t *testing.T) {
 	}
 }
 
-func TestPowerPNGSeparatesSameHourAcrossDays(t *testing.T) {
+func TestPowerPNGReportsOnlyCurrentDay(t *testing.T) {
 	loc := localZone()
 	now := time.Date(2026, 1, 2, 13, 0, 0, 0, loc)
 	yesterday := startOfDay(now, loc).AddDate(0, 0, -1)
@@ -81,7 +81,6 @@ func TestPowerPNGSeparatesSameHourAcrossDays(t *testing.T) {
 		{At: today.Add(9 * time.Hour), Up: true},
 		{At: today.Add(11 * time.Hour), Up: false},
 	}
-
 	data, err := renderPowerPNG(events, nil, now)
 	if err != nil {
 		t.Fatal(err)
@@ -90,13 +89,8 @@ func TestPowerPNGSeparatesSameHourAcrossDays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	x := graphX(yesterday.Add(10*time.Hour+30*time.Minute), yesterday, today, 175, 885)
-	if got := colorAt(img, x, 125); got != colDown {
-		t.Fatalf("yesterday 10:30 should be outage red, got %v", got)
-	}
-	x = graphX(today.Add(10*time.Hour+30*time.Minute), today, today.AddDate(0, 0, 1), 175, 885)
-	if got := colorAt(img, x, 255); got != colUp {
+	x := graphX(today.Add(10*time.Hour+30*time.Minute), today, today.AddDate(0, 0, 1), 175, 885)
+	if got := colorAt(img, x, 145+17); got != colUp {
 		t.Fatalf("today 10:30 should be power-on green, got %v", got)
 	}
 }

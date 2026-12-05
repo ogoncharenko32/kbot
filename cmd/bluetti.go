@@ -175,7 +175,7 @@ func powerStatusMessage(up bool, source powerSource) string {
 		return lightStatusMessage(up)
 	}
 	if up {
-		return "✅ За даними Bluetti AC500, електромережа доступна."
+		return "✅ За даними джерела моніторингу, електромережа доступна."
 	}
-	return "⚠️ Bluetti AC500 повідомляє про відсутність електромережі."
+	return "⚠️ Джерело моніторингу повідомляє про відсутність електромережі."
 }

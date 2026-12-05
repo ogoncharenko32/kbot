@@ -178,7 +178,9 @@ func servePowerHistory(addr string, h *powerHistory, sched *scheduleStore) {
 	mux.HandleFunc("/power.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", "no-cache")
-		fmt.Fprint(w, renderPowerSVG(h.snapshot(), time.Now(), historyWindow))
+		now := time.Now()
+		start := startOfDay(now, localZone())
+		fmt.Fprint(w, renderPowerSVG(h.snapshot(), now, now.Sub(start)))
 	})
 	mux.HandleFunc("/power.json", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

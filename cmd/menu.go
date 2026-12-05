@@ -60,7 +60,7 @@ func sendPowerGraph(m telebot.Context, h *powerHistory, sched *scheduleStore) er
 		return m.Send("Даних про світло ще немає.", mainMenu)
 	}
 	planned := sched.snapshot().Intervals
-	graphStart := startOfDay(now, localZone()).AddDate(0, 0, -1)
+	graphStart := startOfDay(now, localZone())
 	window := now.Sub(graphStart)
 	data, err := renderPowerPNG(events, planned, now)
 	if err != nil {
