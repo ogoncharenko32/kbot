@@ -42,15 +42,6 @@ func stateAt(events []powerEvent, t time.Time) int {
 	return 0
 }
 
-func plannedAt(list []scheduleInterval, t time.Time) bool {
-	for _, i := range list {
-		if !t.Before(i.From) && t.Before(i.To) {
-			return true
-		}
-	}
-	return false
-}
-
 func currentState(events []powerEvent) (up bool, since time.Time, ok bool) {
 	if len(events) == 0 {
 		return false, time.Time{}, false
@@ -74,13 +65,13 @@ func powerCaption(events []powerEvent, planned []scheduleInterval, now time.Time
 
 	list := outages(events, now, window)
 	if len(list) == 0 {
-		b.WriteString("\nЗа останню добу відключень не було ✅")
+		b.WriteString("\nВчора й сьогодні відключень не було ✅")
 		b.WriteString(plannedCaption(planned, now, loc))
 		return b.String()
 	}
 
 	var total time.Duration
-	b.WriteString("\nСвітло було відсутнє:")
+	b.WriteString("\nСвітло було відсутнє вчора й сьогодні:")
 	for _, o := range list {
 		total += o.to.Sub(o.from)
 		from := o.from.In(loc).Format("02.01 15:04")
@@ -112,137 +103,144 @@ func plannedCaption(planned []scheduleInterval, now time.Time, loc *time.Locatio
 	return "\n\n🟧 За графіком на сьогодні: " + strings.Join(parts, ", ")
 }
 
-// renderPowerPNG draws a 24-hour analog dial. The main ring shows the last 24 hours
-// ending at the hand (now): midnight is at the top, time runs clockwise. The thin
-// outer orange arc is the planned schedule for today, drawn apart from actual data.
-func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Time, window time.Duration) ([]byte, error) {
-	const size = 900
-	const cx, cy = size / 2, size / 2
-	const rOut, rIn = 335.0, 255.0
-	const rSchedOut, rSchedIn = rOut + 22, rOut + 8
+// renderPowerPNG draws yesterday and today on separate chronological timelines.
+func renderPowerPNG(events []powerEvent, planned []scheduleInterval, now time.Time) ([]byte, error) {
+	const (
+		width      = 1100
+		height     = 370
+		plotX      = 175
+		plotWidth  = 885
+		barHeight  = 34
+		yesterdayY = 115
+		todayY     = 245
+		planY      = 326
+		planHeight = 14
+	)
 
 	loc := localZone()
-	nowLocal := now.In(loc)
-	dayStart := startOfDay(now, loc)
-	nowFrac := float64(nowLocal.Hour()*3600+nowLocal.Minute()*60+nowLocal.Second()) / 86400
-
-	// Maps a point of the ring (angle fraction, 0 = midnight) to a moment in the window.
-	timeAt := func(frac float64) time.Time {
-		delta := math.Mod(nowFrac-frac+2, 1)
-		return now.Add(-time.Duration(delta * float64(window)))
-	}
-	stateColor := func(s int) color.RGBA {
-		switch s {
-		case 1:
-			return colUp
-		case 0:
-			return colDown
-		}
-		return colUnknown
-	}
-
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	today := startOfDay(now, loc)
+	yesterday := today.AddDate(0, 0, -1)
+	tomorrow := today.AddDate(0, 0, 1)
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(img, img.Bounds(), image.NewUniform(colBg), image.Point{}, draw.Src)
 
-	const ss = 3
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			dx, dy := float64(x)-cx, float64(y)-cy
-			if d := math.Hypot(dx, dy); d < rIn-2 || d > rSchedOut+2 {
-				continue
-			}
-			var r, g, bl, a float64
-			for sy := 0; sy < ss; sy++ {
-				for sx := 0; sx < ss; sx++ {
-					px := dx + (float64(sx)+0.5)/ss - 0.5
-					py := dy + (float64(sy)+0.5)/ss - 0.5
-					d := math.Hypot(px, py)
-					frac := math.Atan2(px, -py) / (2 * math.Pi)
-					if frac < 0 {
-						frac++
-					}
-					var c color.RGBA
-					switch {
-					case d >= rIn && d <= rOut:
-						c = stateColor(stateAt(events, timeAt(frac)))
-					case d >= rSchedIn && d <= rSchedOut:
-						c = colTrack
-						if plannedAt(planned, dayStart.Add(time.Duration(frac*float64(24*time.Hour)))) {
-							c = colPlanned
-						}
-					default:
-						continue
-					}
-					r += float64(c.R)
-					g += float64(c.G)
-					bl += float64(c.B)
-					a++
-				}
-			}
-			if a == 0 {
-				continue
-			}
-			cov := a / (ss * ss)
-			bg := img.RGBAAt(x, y)
-			mix := func(fg, bgc float64) uint8 { return uint8(fg/a*cov + bgc*(1-cov)) }
-			img.SetRGBA(x, y, color.RGBA{mix(r, float64(bg.R)), mix(g, float64(bg.G)), mix(bl, float64(bg.B)), 255})
-		}
-	}
-
-	regular, err := newFace(goregular.TTF, 30)
+	title, err := newFace(gobold.TTF, 30)
 	if err != nil {
 		return nil, err
 	}
-	small, err := newFace(goregular.TTF, 26)
-	if err != nil {
-		return nil, err
-	}
-	bold, err := newFace(gobold.TTF, 58)
+	small, err := newFace(goregular.TTF, 18)
 	if err != nil {
 		return nil, err
 	}
 
-	// Hour ticks and labels every 3 hours.
-	for h := 0; h < 24; h++ {
-		ang := float64(h) / 24 * 2 * math.Pi
-		sin, cos := math.Sin(ang), -math.Cos(ang)
-		inner, outer := rSchedOut+6, rSchedOut+16
-		if h%3 == 0 {
-			outer = rSchedOut + 26
-		}
-		drawLine(img, cx+inner*sin, cy+inner*cos, cx+outer*sin, cy+outer*cos, 3, colMuted)
-		if h%3 == 0 {
-			drawCentered(img, regular, fmt.Sprintf("%02d", h), cx+(rSchedOut+54)*sin, cy+(rSchedOut+54)*cos, colText)
-		}
-	}
+	drawCentered(img, title, "Електропостачання за вчора і сьогодні", width/2, 32, colText)
+	drawLegend(img, small, 190, 75, colUp, "Світло є")
+	drawLegend(img, small, 390, 75, colDown, "Світла немає")
+	drawLegend(img, small, 650, 75, colUnknown, "Немає даних")
+	drawLegend(img, small, 880, 75, colPlanned, "За графіком")
 
-	// Hand pointing at the current time.
-	ang := nowFrac * 2 * math.Pi
-	drawLine(img, cx, cy, cx+(rOut+2)*math.Sin(ang), cy-(rOut+2)*math.Cos(ang), 8, colText)
-	drawDisc(img, cx, cy, 14, colText)
+	drawPowerDay(img, small, events, yesterday, today, today, "Вчора "+yesterday.Format("02.01"), plotX, plotWidth, yesterdayY, barHeight)
+	drawPowerDay(img, small, events, today, tomorrow, now, "Сьогодні "+today.Format("02.01"), plotX, plotWidth, todayY, barHeight)
 
-	// Status in the middle, below the hand's hub.
-	label, col := "Світла немає", colDown
-	detail := ""
-	if up, since, ok := currentState(events); ok {
-		if up {
-			label, col = "Світло є", colUp
+	drawCentered(img, small, "План", 82, float64(planY+planHeight/2), colMuted)
+	draw.Draw(img, image.Rect(plotX, planY, plotX+plotWidth, planY+planHeight), image.NewUniform(colTrack), image.Point{}, draw.Src)
+	for _, interval := range normalizeIntervals(clipIntervals(planned, today, tomorrow)) {
+		x1 := graphX(interval.From, today, tomorrow, plotX, plotWidth)
+		x2 := graphX(interval.To, today, tomorrow, plotX, plotWidth)
+		if x2 > x1 {
+			draw.Draw(img, image.Rect(x1, planY, x2, planY+planHeight), image.NewUniform(colPlanned), image.Point{}, draw.Src)
 		}
-		detail = fmt.Sprintf("з %s", since.In(loc).Format("02.01 15:04"))
-	} else {
-		label, col = "Немає даних", colMuted
 	}
-	drawCentered(img, bold, label, cx, cy+110, col)
-	if detail != "" {
-		drawCentered(img, small, detail, cx, cy+160, colMuted)
-	}
-	drawCentered(img, small, nowLocal.Format("15:04"), cx, cy-90, colText)
 
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func drawPowerDay(
+	img *image.RGBA,
+	face font.Face,
+	events []powerEvent,
+	start, end, visibleEnd time.Time,
+	label string,
+	plotX, plotWidth, y, barHeight int,
+) {
+	drawCentered(img, face, label, 82, float64(y+barHeight/2), colText)
+	draw.Draw(img, image.Rect(plotX, y, plotX+plotWidth, y+barHeight), image.NewUniform(colUnknown), image.Point{}, draw.Src)
+	if visibleEnd.After(end) {
+		visibleEnd = end
+	}
+	if visibleEnd.After(start) {
+		state := stateAt(events, start)
+		cursor := start
+		for _, event := range events {
+			if !event.At.After(start) {
+				continue
+			}
+			if !event.At.Before(visibleEnd) {
+				break
+			}
+			drawPowerSegment(img, start, end, cursor, event.At, state, plotX, plotWidth, y, barHeight)
+			state = 0
+			if event.Up {
+				state = 1
+			}
+			cursor = event.At
+		}
+		drawPowerSegment(img, start, end, cursor, visibleEnd, state, plotX, plotWidth, y, barHeight)
+	}
+
+	for tick := start; tick.Before(end); tick = tick.Add(3 * time.Hour) {
+		x := graphX(tick, start, end, plotX, plotWidth)
+		drawLine(img, float64(x), float64(y-5), float64(x), float64(y+barHeight+5), 1.5, colMuted)
+		drawCentered(img, face, tick.In(localZone()).Format("15:04"), float64(x), float64(y+barHeight+21), colMuted)
+	}
+	xEnd := plotX + plotWidth
+	drawLine(img, float64(xEnd), float64(y-5), float64(xEnd), float64(y+barHeight+5), 1.5, colMuted)
+	drawCentered(img, face, "24:00", float64(xEnd), float64(y+barHeight+21), colMuted)
+}
+
+func drawPowerSegment(
+	img *image.RGBA,
+	dayStart, dayEnd, from, to time.Time,
+	state, plotX, plotWidth, y, height int,
+) {
+	if state < 0 || !to.After(from) {
+		return
+	}
+	x1 := graphX(from, dayStart, dayEnd, plotX, plotWidth)
+	x2 := graphX(to, dayStart, dayEnd, plotX, plotWidth)
+	if x2 <= x1 {
+		return
+	}
+	color := colUp
+	if state == 0 {
+		color = colDown
+	}
+	draw.Draw(img, image.Rect(x1, y, x2, y+height), image.NewUniform(color), image.Point{}, draw.Src)
+}
+
+func graphX(at, start, end time.Time, plotX, plotWidth int) int {
+	fraction := float64(at.Sub(start)) / float64(end.Sub(start))
+	if fraction < 0 {
+		fraction = 0
+	} else if fraction > 1 {
+		fraction = 1
+	}
+	return plotX + int(fraction*float64(plotWidth))
+}
+
+func drawLegend(img *image.RGBA, face font.Face, x, y int, c color.RGBA, label string) {
+	draw.Draw(img, image.Rect(x, y-8, x+18, y+8), image.NewUniform(c), image.Point{}, draw.Src)
+	d := &font.Drawer{
+		Dst:  img,
+		Src:  image.NewUniform(colText),
+		Face: face,
+		Dot:  fixed.Point26_6{X: fixed.I(x + 25), Y: fixed.I(y + 7)},
+	}
+	d.DrawString(label)
 }
 
 func newFace(ttf []byte, size float64) (font.Face, error) {

@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -58,10 +61,49 @@ func TestPowerCaptionAndPNG(t *testing.T) {
 	if got := powerCaption(events[:1], nil, now, 24*time.Hour); !strings.Contains(got, "відключень не було") {
 		t.Fatalf("unexpected caption: %s", got)
 	}
-	data, err := renderPowerPNG(events, nil, now, 24*time.Hour)
+	data, err := renderPowerPNG(events, nil, now)
 	if err != nil || len(data) < 8 || string(data[1:4]) != "PNG" {
 		t.Fatalf("invalid PNG: %v", err)
 	}
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		t.Fatalf("could not decode rendered PNG: %v", err)
+	}
+}
+
+func TestPowerPNGSeparatesSameHourAcrossDays(t *testing.T) {
+	loc := localZone()
+	now := time.Date(2026, 1, 2, 13, 0, 0, 0, loc)
+	yesterday := startOfDay(now, loc).AddDate(0, 0, -1)
+	today := startOfDay(now, loc)
+	events := []powerEvent{
+		{At: yesterday.Add(9 * time.Hour), Up: true},
+		{At: yesterday.Add(10 * time.Hour), Up: false},
+		{At: today.Add(9 * time.Hour), Up: true},
+		{At: today.Add(11 * time.Hour), Up: false},
+	}
+
+	data, err := renderPowerPNG(events, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	x := graphX(yesterday.Add(10*time.Hour+30*time.Minute), yesterday, today, 175, 885)
+	if got := colorAt(img, x, 125); got != colDown {
+		t.Fatalf("yesterday 10:30 should be outage red, got %v", got)
+	}
+	x = graphX(today.Add(10*time.Hour+30*time.Minute), today, today.AddDate(0, 0, 1), 175, 885)
+	if got := colorAt(img, x, 255); got != colUp {
+		t.Fatalf("today 10:30 should be power-on green, got %v", got)
+	}
+}
+
+func colorAt(img interface{ At(x, y int) color.Color }, x, y int) color.RGBA {
+	r, g, b, a := img.At(x, y).RGBA()
+	return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)}
 }
 
 func TestScheduleApplyDetectsChanges(t *testing.T) {

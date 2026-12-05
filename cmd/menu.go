@@ -60,13 +60,15 @@ func sendPowerGraph(m telebot.Context, h *powerHistory, sched *scheduleStore) er
 		return m.Send("Даних про світло ще немає.", mainMenu)
 	}
 	planned := sched.snapshot().Intervals
-	data, err := renderPowerPNG(events, planned, now, historyWindow)
+	graphStart := startOfDay(now, localZone()).AddDate(0, 0, -1)
+	window := now.Sub(graphStart)
+	data, err := renderPowerPNG(events, planned, now)
 	if err != nil {
 		return m.Send(fmt.Sprintf("Не вдалося побудувати графік: %v", err), mainMenu)
 	}
 	photo := &telebot.Photo{
 		File:    telebot.FromReader(bytes.NewReader(data)),
-		Caption: powerCaption(events, planned, now, historyWindow),
+		Caption: powerCaption(events, planned, now, window),
 	}
 	return m.Send(photo, mainMenu)
 }

@@ -136,6 +136,8 @@ spec:
                   optional: true
             - name: POWER_PROBE_TARGET
               value: "192.168.1.189"
+            - name: BLUETTI_METRICS_URL
+              value: http://bluetti-modbus-exporter.monitoring.svc.cluster.local:9103/metrics
             - name: SUBSCRIBERS_FILE
               value: /data/subscribers.json
             - name: SCHEDULE_FILE

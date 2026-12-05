@@ -70,7 +70,7 @@ to quickly create a Cobra application.`,
 			return err
 		})
 		target := powerProbeTarget()
-		log.Printf("Power monitoring enabled for %s", target)
+		log.Printf("Power monitoring enabled: Bluetti metrics primary, ICMP fallback to %s", target)
 		history, err := loadPowerHistory(os.Getenv("POWER_HISTORY_FILE"))
 		if err != nil {
 			log.Fatalf("Could not load power history: %v", err)
@@ -95,6 +95,14 @@ to quickly create a Cobra application.`,
 			defaultProbeInterval,
 			defaultProbeTimeout,
 			defaultFailureThreshold,
+			func(ctx context.Context) (bool, bool, error) {
+				return readBluettiGridAvailability(
+					ctx,
+					powerMetricsURL(),
+					bluettiMetricsHTTPClient,
+					time.Now(),
+				)
+			},
 			probeICMP,
 			notifier.send,
 			history.record,
@@ -135,13 +143,12 @@ func sendChatID(m telebot.Context) error {
 }
 
 func checkLight(m telebot.Context) error {
-	target := powerProbeTarget()
-	reachable, err := probeICMP(target, defaultProbeTimeout)
+	assessment, err := currentPowerAssessment(context.Background(), powerProbeTarget(), defaultProbeTimeout)
 	if err != nil {
-		log.Printf("ICMP light check for %s failed: %v", target, err)
-		return m.Send(fmt.Sprintf("Не вдалося перевірити пристрій %s через ICMP: %v", target, err))
+		log.Printf("Light check failed: %v", err)
+		return m.Send(fmt.Sprintf("Не вдалося перевірити електропостачання: %v", err))
 	}
-	return m.Send(lightStatusMessage(reachable))
+	return m.Send(powerStatusMessage(assessment.up, assessment.source))
 }
 
 func lightStatusMessage(reachable bool) string {
